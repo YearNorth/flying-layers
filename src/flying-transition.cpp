@@ -958,11 +958,9 @@ obs_properties_t *FlyingTransition::properties()
 {
 	obs_properties_t *props = obs_properties_create();
 
-	// The panel is kept short: OBS draws every group with a title and a
-	// frame, so only options that belong together get one.
-
-	// Motion curve, with the Bézier handles when the curve is custom
-	addList(props, kEasing, "FlyingLayers.Easing",
+	// Motion curve
+	obs_properties_t *curve = obs_properties_create();
+	addList(curve, kEasing, "FlyingLayers.Easing",
 		{{"FlyingLayers.Easing.Linear", (int)fl::Easing::Linear},
 		 {"FlyingLayers.Easing.EaseIn", (int)fl::Easing::EaseIn},
 		 {"FlyingLayers.Easing.EaseOut", (int)fl::Easing::EaseOut},
@@ -972,10 +970,11 @@ obs_properties_t *FlyingTransition::properties()
 		 {"FlyingLayers.Easing.BackInOut", (int)fl::Easing::BackInOut},
 		 {"FlyingLayers.Easing.ElasticOut", (int)fl::Easing::ElasticOut},
 		 {"FlyingLayers.Easing.Custom", (int)fl::Easing::Custom}});
-	obs_properties_add_float_slider(props, kBezierX1, fl::text("FlyingLayers.Bezier.X1"), 0.0, 1.0, 0.01);
-	obs_properties_add_float_slider(props, kBezierY1, fl::text("FlyingLayers.Bezier.Y1"), -1.0, 2.0, 0.01);
-	obs_properties_add_float_slider(props, kBezierX2, fl::text("FlyingLayers.Bezier.X2"), 0.0, 1.0, 0.01);
-	obs_properties_add_float_slider(props, kBezierY2, fl::text("FlyingLayers.Bezier.Y2"), -1.0, 2.0, 0.01);
+	obs_properties_add_float_slider(curve, kBezierX1, fl::text("FlyingLayers.Bezier.X1"), 0.0, 1.0, 0.01);
+	obs_properties_add_float_slider(curve, kBezierY1, fl::text("FlyingLayers.Bezier.Y1"), -1.0, 2.0, 0.01);
+	obs_properties_add_float_slider(curve, kBezierX2, fl::text("FlyingLayers.Bezier.X2"), 0.0, 1.0, 0.01);
+	obs_properties_add_float_slider(curve, kBezierY2, fl::text("FlyingLayers.Bezier.Y2"), -1.0, 2.0, 0.01);
+	obs_properties_add_group(props, "group_curve", fl::text("FlyingLayers.Group.Curve"), OBS_GROUP_NORMAL, curve);
 
 	// Timing
 	obs_properties_t *timing = obs_properties_create();
@@ -1014,11 +1013,13 @@ obs_properties_t *FlyingTransition::properties()
 	obs_properties_add_group(props, "group_appear", fl::text("FlyingLayers.Group.Appear"), OBS_GROUP_NORMAL,
 				 appearing);
 
-	// Motion blur, with its strength when it is on
-	obs_properties_add_bool(props, kMotionBlur, fl::text("FlyingLayers.MotionBlur"));
+	// Motion blur
+	obs_properties_t *blur = obs_properties_create();
+	obs_properties_add_bool(blur, kMotionBlur, fl::text("FlyingLayers.MotionBlur"));
 	obs_property_t *shutter =
-		obs_properties_add_int_slider(props, kShutterAngle, fl::text("FlyingLayers.ShutterAngle"), 30, 360, 15);
+		obs_properties_add_int_slider(blur, kShutterAngle, fl::text("FlyingLayers.ShutterAngle"), 30, 360, 15);
 	obs_property_int_set_suffix(shutter, "°");
+	obs_properties_add_group(props, "group_blur", fl::text("FlyingLayers.Group.Blur"), OBS_GROUP_NORMAL, blur);
 
 	for (const char *key : {kEasing, kCascade, kEnterEffect, kExitEffect, kMotionBlur})
 		obs_property_set_modified_callback(obs_properties_get(props, key), refreshVisibility);
