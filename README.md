@@ -34,12 +34,12 @@ The macOS package is not notarized. If macOS blocks it, open **System Settings �
 
 In the **Scene Transitions** dock, click **+** and choose **FlyingLayers**. Set the duration as for any other transition, and open its **Properties** (gear icon) for the options:
 
-| Group | Options |
+| Option | Choices |
 | --- | --- |
-| Motion curve | Linear, ease in, ease out, ease in-out, smooth, back (starts from rest, overshoots and settles), back in-out, elastic, or a custom Bézier curve (as CSS `cubic-bezier`) |
+| Curve | Linear, ease in, ease out, ease in-out, smooth, back (starts from rest, overshoots and settles), back in-out, elastic, or a custom Bézier curve (as CSS `cubic-bezier`) |
 | Timing | **All together** or **in sequence** (layers go out, then fly, then come in). Share of the duration for layers going out and coming in. **Cascade**: the layers start one after another, in stacking order or by position on screen |
-| Coming in and going out | Fade, zoom, slide, wipe or cut, chosen separately for entries and exits. Edge for slides and wipes (nearest, left, right, top, bottom). Optional fade during zoom and slide |
-| Motion blur | Blurs layers along their movement, like a camera shutter. The shutter angle sets the amount (180° is the film look, 360° the full frame). Only real movement is blurred: wipes and crops stay sharp, and a still T-bar gives a sharp picture |
+| In and out | Fade, zoom, slide, wipe or cut, chosen separately for entries and exits. Edge for slides and wipes (nearest, left, right, top, bottom). Optional fade during zoom and slide |
+| Motion blur | Blurs layers along their movement, like a camera shutter. **Strength** is the shutter angle: 180° is the film look, 360° the full frame. Each layer blurs in its own direction of movement. Only real movement is blurred: wipes and crops stay sharp, and a still T-bar gives a sharp picture |
 
 It works wherever OBS transitions work: direct scene switching, Studio Mode with the T-bar, hotkeys, Stream Deck and obs-websocket.
 

@@ -18,10 +18,8 @@ namespace fl {
 
 const BuiltInString kBuiltInStrings[] = {
 	{"FlyingLayers.Title", "FlyingLayers"},
-	{"FlyingLayers.Group.Curve", "Curve"},
 	{"FlyingLayers.Group.Timing", "Timing"},
 	{"FlyingLayers.Group.Appear", "In and out"},
-	{"FlyingLayers.Group.Blur", "Motion blur"},
 	{"FlyingLayers.Easing", "Curve"},
 	{"FlyingLayers.Easing.Linear", "Linear"},
 	{"FlyingLayers.Easing.EaseIn", "Ease in"},
@@ -62,9 +60,9 @@ const BuiltInString kBuiltInStrings[] = {
 	{"FlyingLayers.Edge.Right", "Right"},
 	{"FlyingLayers.Edge.Top", "Top"},
 	{"FlyingLayers.Edge.Bottom", "Bottom"},
-	{"FlyingLayers.MotionFade", "Fade while moving"},
-	{"FlyingLayers.MotionBlur", "Enabled"},
-	{"FlyingLayers.ShutterAngle", "Shutter"},
+	{"FlyingLayers.MotionFade", "With fade"},
+	{"FlyingLayers.MotionBlur", "Motion blur"},
+	{"FlyingLayers.ShutterAngle", "Strength"},
 };
 
 const size_t kBuiltInStringCount = sizeof(kBuiltInStrings) / sizeof(kBuiltInStrings[0]);
