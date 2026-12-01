@@ -11,6 +11,9 @@
 !LICENSE
 !README.md
 !README.it.md
+!/docs
+/docs/*
+!/docs/images
 
 *.lock.json
 .DS_Store

@@ -34,6 +34,8 @@ Il pacchetto macOS non è notarizzato. Se macOS lo blocca, apri **Impostazioni d
 
 Nel pannello **Transizioni di scena** clicca **+** e scegli **FlyingLayers**. Imposta la durata come per qualsiasi altra transizione e apri le **Proprietà** (icona a ingranaggio) per le opzioni:
 
+![Le proprietà di FlyingLayers nel pannello Transizioni di scena di OBS](docs/images/flyinglayers-properties.png)
+
 | Gruppo | Opzioni |
 | --- | --- |
 | Curva del movimento | Lineare, ease in, ease out, ease in-out, morbida, back (parte da fermo, supera e si assesta), back in-out, elastica, oppure una curva Bézier personalizzata (come `cubic-bezier` in CSS) |

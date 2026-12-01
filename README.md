@@ -34,6 +34,8 @@ The macOS package is not notarized. If macOS blocks it, open **System Settings â
 
 In the **Scene Transitions** dock, click **+** and choose **FlyingLayers**. Set the duration as for any other transition, and open its **Properties** (gear icon) for the options:
 
+![FlyingLayers properties from the OBS Scene Transitions dock](docs/images/flyinglayers-properties.png)
+
 | Group | Options |
 | --- | --- |
 | Motion curve | Linear, ease in, ease out, ease in-out, smooth, back (starts from rest, overshoots and settles), back in-out, elastic, or a custom BÃ©zier curve (as CSS `cubic-bezier`) |
