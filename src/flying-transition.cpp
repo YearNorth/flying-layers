@@ -595,23 +595,65 @@ private:
 		gs_blend_state_pop();
 	}
 
-	// Renders the whole source (the crop is applied when drawing) into the
-	// layer's own texture. The texture is as large as the layer ever
-	// appears during the transition, not larger than the source: a source
-	// shown at 20 % is rendered at 20 %. Its size stays the same for the
-	// whole transition, so it is allocated once.
-	gs_texture_t *renderContent(const FrameLayer &layer)
+	// The part of the source a layer's texture holds, in source pixels.
+	struct Region {
+		float x = 0.0f, y = 0.0f, w = 1.0f, h = 1.0f;
+	};
+
+	// The smallest region that holds what `layout` shows: the whole source
+	// without crop, else the visible part.
+	static Region visibleRegion(const fl::Layout &layout)
+	{
+		if (!layout.hasCrop())
+			return {0.0f, 0.0f, layout.srcW, layout.srcH};
+		return {layout.cropL, layout.cropT, layout.contentW, layout.contentH};
+	}
+
+	static Region united(const Region &a, const Region &b)
+	{
+		const float x0 = std::min(a.x, b.x), y0 = std::min(a.y, b.y);
+		const float x1 = std::max(a.x + a.w, b.x + b.w), y1 = std::max(a.y + a.h, b.y + b.h);
+		return {x0, y0, x1 - x0, y1 - y0};
+	}
+
+	// Renders the source into the layer's own texture, and sets region_ to
+	// the part it holds.
+	//
+	// Without crop: the whole source. The texture is as large as the layer
+	// ever appears during the transition, not larger than the source: a
+	// source shown at 20 % is rendered at 20 %.
+	//
+	// With crop: only the cropped part, at full size, drawn the way OBS
+	// draws a cropped scene item (obs-scene.c, render_item): a texture as
+	// big as what is left, the source scaled by its size over that and
+	// moved back by the crop. Filters that follow the item's crop, such as
+	// the Style filter of SimpleTools, read it from there, so a layer looks
+	// in flight as it does in the scene.
+	gs_texture_t *renderContent(const FrameLayer &layer, const Region &want)
 	{
 		const LayerState &state = layer.shown();
-		float scale = 0.0f;
-		if (layer.role != Role::Exit)
-			scale = std::max({scale, fabsf(layer.b.layout.sx), fabsf(layer.b.layout.sy)});
-		if (layer.role != Role::Enter)
-			scale = std::max({scale, fabsf(layer.a.layout.sx), fabsf(layer.a.layout.sy)});
-		scale = std::clamp(scale, 0.0f, 1.0f);
+		const float srcW = state.layout.srcW;
+		const float srcH = state.layout.srcH;
+		const bool whole = want.x <= 0.0f && want.y <= 0.0f && want.w >= srcW && want.h >= srcH;
 
-		const uint32_t w = std::max(16u, (uint32_t)ceilf(state.layout.srcW * scale));
-		const uint32_t h = std::max(16u, (uint32_t)ceilf(state.layout.srcH * scale));
+		uint32_t w, h;
+		Region region;
+		if (whole) {
+			float scale = 0.0f;
+			if (layer.role != Role::Exit)
+				scale = std::max({scale, fabsf(layer.b.layout.sx), fabsf(layer.b.layout.sy)});
+			if (layer.role != Role::Enter)
+				scale = std::max({scale, fabsf(layer.a.layout.sx), fabsf(layer.a.layout.sy)});
+			scale = std::clamp(scale, 0.0f, 1.0f);
+			w = std::max(16u, (uint32_t)ceilf(srcW * scale));
+			h = std::max(16u, (uint32_t)ceilf(srcH * scale));
+			region = {0.0f, 0.0f, srcW, srcH};
+		} else {
+			w = std::max(1u, (uint32_t)ceilf(want.w - 1e-3f));
+			h = std::max(1u, (uint32_t)ceilf(want.h - 1e-3f));
+			region = {want.x, want.y, (float)w, (float)h};
+		}
+
 		const gs_color_space space = gs_get_color_space();
 		const gs_color_format format = gs_get_format_from_space(space);
 
@@ -630,7 +672,11 @@ private:
 			vec4 clear;
 			vec4_zero(&clear);
 			gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
-			gs_ortho(0.0f, state.layout.srcW, 0.0f, state.layout.srcH, -100.0f, 100.0f);
+			gs_ortho(0.0f, srcW, 0.0f, srcH, -100.0f, 100.0f);
+			if (!whole) {
+				gs_matrix_scale3f(srcW / (float)w, srcH / (float)h, 1.0f);
+				gs_matrix_translate3f(-region.x, -region.y, 0.0f);
+			}
 
 			gs_blend_state_push();
 			gs_reset_blend_state();
@@ -639,6 +685,7 @@ private:
 
 			gs_texrender_end(texrender);
 		}
+		region_ = region;
 		return gs_texrender_get_texture(texrender);
 	}
 
@@ -683,10 +730,12 @@ private:
 		matrix4_mul(&out, &size, &place);
 	}
 
+	// The part of the texture (region_) that `layout` shows.
 	void setCropUv(const fl::Layout &layout)
 	{
-		setUv(layout.cropL / layout.srcW, layout.cropT / layout.srcH, layout.contentW / layout.srcW,
-		      layout.contentH / layout.srcH);
+		const Region &r = region_;
+		setUv((layout.cropL - r.x) / r.w, (layout.cropT - r.y) / r.h, layout.contentW / r.w,
+		      layout.contentH / r.h);
 	}
 
 	void drawLayer(const FrameLayer &layer, const fl::Layout &layout, float opacity)
@@ -707,7 +756,7 @@ private:
 			return;
 		}
 
-		gs_texture_t *content = renderContent(layer);
+		gs_texture_t *content = renderContent(layer, visibleRegion(layout));
 		if (!content)
 			return;
 
@@ -786,7 +835,13 @@ private:
 		if (x1 <= x0 || y1 <= y0)
 			return true; // nothing visible
 
-		gs_texture_t *content = renderContent(layer);
+		// One texture for all the samples: what any of them shows.
+		if (samples_.empty())
+			return true;
+		Region want = visibleRegion(samples_.front().layout);
+		for (const auto &sample : samples_)
+			want = united(want, visibleRegion(sample.layout));
+		gs_texture_t *content = renderContent(layer, want);
 		if (!content)
 			return true;
 
@@ -894,6 +949,7 @@ private:
 	std::vector<size_t> drawOrder_; // indices in frame_, bottom to top
 	std::vector<Sample> samples_;
 	gs_texrender_t *accumulator_ = nullptr;
+	Region region_; // What the layer texture holds (renderContent).
 	uint64_t lastFrameTime_ = 0;
 	float lastT_ = 0.0f;
 	float frameStep_ = 0.0f;

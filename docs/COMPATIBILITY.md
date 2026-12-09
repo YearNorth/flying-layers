@@ -1,6 +1,6 @@
 # FlyingLayers · compatibilità / compatibility
 
-Versione / version 1.0.0 · 4 dicembre 2026
+Versione / version 1.0.1 · 9 dicembre 2026
 
 OBS di riferimento / reference OBS: **31.1 o successivo / or later (compilato contro / built against 31.1.1)**.
 
@@ -10,10 +10,10 @@ Livelli di prova / test levels: **provato su hardware** (macchina vera, prodotto
 
 | Sistema / System | Pacchetto / Package | Prova / Tested | Note / Notes |
 | --- | --- | --- | --- |
-| macOS Apple Silicon, OBS 31.1+ | `flying-layers-1.0.0-macos-universal.pkg` / `.tar.xz` | **provato su hardware** / **tried on hardware** | Test automatici su libobs con OpenGL e Metal a ogni versione; usato in OBS sul Mac di sviluppo, anche come transizione del TAKE di EasyMatrix e TimeManager. / Automated libobs tests with OpenGL and Metal at every version; used in OBS on the development Mac, also as the TAKE transition of EasyMatrix and TimeManager. |
+| macOS Apple Silicon, OBS 31.1+ | `flying-layers-1.0.1-macos-universal.pkg` / `.tar.xz` | **provato su hardware** / **tried on hardware** | Test automatici su libobs con OpenGL e Metal a ogni versione; usato in OBS sul Mac di sviluppo, anche come transizione del TAKE di EasyMatrix e TimeManager; 1.0.1: un elemento ritagliato con il filtro Stile di SimpleTools provato in volo. / Automated libobs tests with OpenGL and Metal at every version; used in OBS on the development Mac, also as the TAKE transition of EasyMatrix and TimeManager; 1.0.1: a cropped element with SimpleTools's Style filter tried in flight. |
 | macOS Intel, OBS 31.1+ | stesso pacchetto universale / same universal package | **non provato** / **not tried** | Il pacchetto contiene la parte Intel; nessun Mac Intel per provarla. / The package has the Intel slice; no Intel Mac to try it. |
-| Windows 10/11 x64, OBS 31.1+ x64 | `flying-layers-1.0.0-windows-x64.zip` | **provato su hardware** / **tried on hardware** | Provato dall'autore su un PC Windows x64 con OBS 33.0.1, nessun problema (dicembre 2026). / Tried by the author on a Windows x64 PC with OBS 33.0.1, no problems (December 2026). |
-| Windows 11 ARM con OBS x64 / with OBS x64 | `flying-layers-1.0.0-windows-x64.zip` | **provato in emulazione** / **tried in emulation** | Test automatici Direct3D 11 in una macchina virtuale Windows 11 fino alla 0.4.0. / Automated Direct3D 11 tests in a Windows 11 virtual machine up to 0.4.0. |
+| Windows 10/11 x64, OBS 31.1+ x64 | `flying-layers-1.0.1-windows-x64.zip` | **provato su hardware** / **tried on hardware** | Provato dall'autore su un PC Windows x64 con OBS 33.0.1, nessun problema (dicembre 2026); la modifica della 1.0.1 non ancora provata su Windows. / Tried by the author on a Windows x64 PC with OBS 33.0.1, no problems (December 2026); the 1.0.1 change not yet tried on Windows. |
+| Windows 11 ARM con OBS x64 / with OBS x64 | `flying-layers-1.0.1-windows-x64.zip` | **provato in emulazione** / **tried in emulation** | Test automatici Direct3D 11 in una macchina virtuale Windows 11 fino alla 0.4.0. / Automated Direct3D 11 tests in a Windows 11 virtual machine up to 0.4.0. |
 | Windows ARM64 nativo / native, Linux | — | — | Nessun pacchetto. / No package. |
 
 ## Limiti / Limits
