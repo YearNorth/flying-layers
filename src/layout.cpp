@@ -252,6 +252,65 @@ float applyEasing(Easing easing, float t, const Bezier &bezier)
 	}
 }
 
+float applyCalmEasing(Easing easing, float t, const Bezier &bezier)
+{
+	switch (easing) {
+	case Easing::BackOut:
+	case Easing::ElasticOut:
+		return applyEasing(Easing::EaseOut, t);
+	case Easing::BackInOut:
+		return applyEasing(Easing::EaseInOut, t);
+	case Easing::Custom: {
+		// With y1, y2 within 0..1 the curve stays within 0..1 and only
+		// rises: its slope, as a quadratic Bezier with coefficients y1,
+		// y2 - y1 and 1 - y2, is never negative.
+		Bezier calm = bezier;
+		calm.y1 = std::clamp(calm.y1, 0.0f, 1.0f);
+		calm.y2 = std::clamp(calm.y2, 0.0f, 1.0f);
+		return applyEasing(Easing::Custom, t, calm);
+	}
+	default:
+		return applyEasing(easing, t, bezier);
+	}
+}
+
+CurveEnds curveEnds(Easing easing, const Bezier &bezier)
+{
+	// Sampled, then refined by bisection between the two samples around
+	// the crossing.
+	constexpr int steps = 2048;
+	auto boundary = [&](float lo, float hi, bool loPasses, auto passes) {
+		// passes(curve(lo)) == loPasses, passes(curve(hi)) != loPasses.
+		for (int i = 0; i < 24; ++i) {
+			const float mid = 0.5f * (lo + hi);
+			if (passes(applyEasing(easing, mid, bezier)) == loPasses)
+				lo = mid;
+			else
+				hi = mid;
+		}
+		return loPasses ? lo : hi;
+	};
+	auto atEnd = [](float v) { return v >= 1.0f; };
+	auto atStart = [](float v) { return v <= 0.0f; };
+
+	CurveEnds ends;
+	for (int i = 1; i < steps; ++i) {
+		const float t = (float)i / steps;
+		if (atEnd(applyEasing(easing, t, bezier))) {
+			ends.arrive = boundary((float)(i - 1) / steps, t, false, atEnd);
+			break;
+		}
+	}
+	for (int i = steps - 1; i >= 1; --i) {
+		const float t = (float)i / steps;
+		if (atStart(applyEasing(easing, t, bezier))) {
+			ends.leave = boundary(t, (float)(i + 1) / steps, true, atStart);
+			break;
+		}
+	}
+	return ends;
+}
+
 // ---- Timing
 // -------------------------------------------------------------------
 
@@ -425,14 +484,24 @@ Layout interpolate(const Layout &a, const Layout &b, float k)
 	else if (turn < -180.0f)
 		turn += 360.0f;
 
-	// Overshooting curves must not turn a layer inside out.
+	// Overshooting curves must not turn a layer inside out, nor shrink it
+	// to nothing: past an end, a scale that would keep shrinking towards 0
+	// goes as end / (1 + rate * excess), which leaves the end at the same
+	// speed as the straight line (no jolt) and never reaches 0. A layer
+	// shrunk to a tenth overshoots, with an elastic curve, to about a
+	// fifth of its final size instead of vanishing.
 	auto scale = [k](float from, float to) {
-		const float v = lerp(from, to, k);
-		if (from > 0.0f && to > 0.0f)
-			return std::max(v, 1e-4f);
-		if (from < 0.0f && to < 0.0f)
-			return std::min(v, -1e-4f);
-		return v;
+		if (k >= 0.0f && k <= 1.0f)
+			return lerp(from, to, k);
+		if (!((from > 0.0f && to > 0.0f) || (from < 0.0f && to < 0.0f)))
+			return lerp(from, to, k); // flips on the way: no end to keep
+		const float sign = from > 0.0f ? 1.0f : -1.0f;
+		const float f = fabsf(from), t = fabsf(to);
+		if (k > 1.0f && t < f)
+			return sign * t / (1.0f + (f - t) / t * (k - 1.0f));
+		if (k < 0.0f && t > f)
+			return sign * f / (1.0f + (t - f) / f * -k);
+		return lerp(from, to, k); // moving away from 0: nothing to keep
 	};
 
 	Layout out;

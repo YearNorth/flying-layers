@@ -75,6 +75,7 @@ enum class Role {
 struct Settings {
 	fl::Easing easing = fl::Easing::EaseInOut;
 	fl::Bezier bezier;
+	fl::CurveEnds ends; // from easing and bezier
 	fl::Timing timing;
 	CascadeOrder cascadeOrder = CascadeOrder::StackUp;
 	Appear enter = Appear::Fade;
@@ -165,12 +166,16 @@ bool readLayer(obs_sceneitem_t *item, LayerState &out)
 }
 
 // Applies an entry/exit effect. `away` is 0 with the layer in place and 1
-// with the layer gone; overshooting curves can take it a little outside.
+// with the layer gone; overshooting curves can take it a little outside,
+// which is fine for a movement. `calmAway` goes the same way on the calm
+// counterpart of the curve, always within 0..1 and never turning back: it
+// drives what cannot overshoot (opacity, the wipe), which would otherwise
+// show the bounce as flicker or as the layer coming back after it has gone.
 // Changes `layout` and returns the opacity.
-float appear(fl::Layout &layout, Appear effect, float away, float progress, bool exiting, const Settings &settings,
-	     float canvasW, float canvasH)
+float appear(fl::Layout &layout, Appear effect, float away, float calmAway, float progress, bool exiting,
+	     const Settings &settings, float canvasW, float canvasH)
 {
-	const float clamped = std::clamp(away, 0.0f, 1.0f);
+	const float clamped = std::clamp(calmAway, 0.0f, 1.0f);
 	const float fade = settings.motionFade ? 1.0f - clamped : 1.0f;
 
 	switch (effect) {
@@ -187,13 +192,21 @@ float appear(fl::Layout &layout, Appear effect, float away, float progress, bool
 		layout.cy += dy * away;
 		return fade;
 	}
-	case Appear::Wipe:
+	case Appear::Wipe: {
 		// Wiped out completely: nothing to draw. wipe() keeps a sliver
 		// of the layer, which would still light a line of pixels.
 		if (clamped >= 1.0f)
 			return 0.0f;
-		fl::wipe(layout, fl::resolveEdge(layout, settings.edge, canvasW, canvasH), clamped);
-		return 1.0f;
+		const fl::Edge edge = fl::resolveEdge(layout, settings.edge, canvasW, canvasH);
+		const bool horizontal = edge == fl::Edge::Left || edge == fl::Edge::Right;
+		// Part still shown, in canvas pixels across the wipe: thinner
+		// than a pixel it is drawn as that much of a pixel, else its
+		// edge lights a dotted line at full brightness.
+		const float shown = (1.0f - clamped) * (horizontal ? layout.contentW * fabsf(layout.sx)
+								   : layout.contentH * fabsf(layout.sy));
+		fl::wipe(layout, edge, clamped);
+		return std::min(shown, 1.0f);
+	}
 	case Appear::Cut:
 		return (exiting ? progress < 0.5f : progress >= 0.5f) ? 1.0f : 0.0f;
 	case Appear::Fade:
@@ -213,13 +226,22 @@ float evaluate(const FrameLayer &layer, float t, const Settings &settings, float
 	case Role::Fly:
 		out = fl::interpolate(layer.a.layout, layer.b.layout, k);
 		return 1.0f;
-	case Role::Enter:
+	case Role::Enter: {
+		// Not shown before the curve has left 0 for good.
+		const float in = progress <= settings.ends.leave ? std::min(k, 0.0f) : k;
+		const float calm = fl::applyCalmEasing(settings.easing, progress, settings.bezier);
 		out = layer.b.layout;
-		return appear(out, settings.enter, 1.0f - k, progress, false, settings, canvasW, canvasH);
+		return appear(out, settings.enter, 1.0f - in, 1.0f - calm, progress, false, settings, canvasW, canvasH);
+	}
 	case Role::Exit:
-	default:
+	default: {
+		// Once gone, gone: an elastic curve swinging back below 1 would
+		// bring the layer back for a moment.
+		const float away = progress >= settings.ends.arrive ? std::max(k, 1.0f) : k;
+		const float calm = fl::applyCalmEasing(settings.easing, progress, settings.bezier);
 		out = layer.a.layout;
-		return appear(out, settings.exit, k, progress, true, settings, canvasW, canvasH);
+		return appear(out, settings.exit, away, calm, progress, true, settings, canvasW, canvasH);
+	}
 	}
 }
 
@@ -291,6 +313,7 @@ public:
 		s.bezier.y1 = (float)obs_data_get_double(data, kBezierY1);
 		s.bezier.x2 = (float)obs_data_get_double(data, kBezierX2);
 		s.bezier.y2 = (float)obs_data_get_double(data, kBezierY2);
+		s.ends = fl::curveEnds(s.easing, s.bezier);
 		s.timing.sequenced = obs_data_get_int(data, kTimingMode) == 1;
 		s.timing.exitPortion = (float)obs_data_get_int(data, kExitPortion) / 100.0f;
 		s.timing.enterPortion = (float)obs_data_get_int(data, kEnterPortion) / 100.0f;

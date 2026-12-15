@@ -47,6 +47,23 @@ struct Bezier {
 // custom curves).
 float applyEasing(Easing easing, float t, const Bezier &bezier = Bezier());
 
+// The same curve for something that cannot go past its destination, such
+// as opacity: it stays within 0..1 and never turns back. Overshooting
+// curves give their calm counterpart (back and elastic out: ease out; back
+// in-out: ease in-out; custom: its control points kept within 0..1).
+float applyCalmEasing(Easing easing, float t, const Bezier &bezier = Bezier());
+
+// Where a curve meets its ends: `arrive` is the first progress at which it
+// reaches 1 (1 if only at the end), `leave` the last one at which it is still
+// at 0 or below (0 if it leaves at once). An elastic curve reaches 1 early
+// and swings back below it; a layer going out has gone by then and must not
+// come back, and one coming in must not show before `leave`.
+struct CurveEnds {
+	float arrive = 1.0f;
+	float leave = 0.0f;
+};
+CurveEnds curveEnds(Easing easing, const Bezier &bezier = Bezier());
+
 // ---- Timing ----------------------------------------------------------------
 
 // Part of the transition (0..1) during which something happens.
