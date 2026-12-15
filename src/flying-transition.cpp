@@ -516,12 +516,14 @@ private:
 
 	// Progress made by the transition between the previous frame and this
 	// one, used for motion blur. Works with timed transitions and with the
-	// T-bar alike. Rendering the same frame twice does not change it.
+	// T-bar alike. Negative when the T-bar is pulled back, so the blur
+	// trails the layers in the way they move. Rendering the same frame twice
+	// does not change it.
 	float frameStep(float t)
 	{
 		const uint64_t frameTime = obs_get_video_frame_time();
 		if (frameTime != lastFrameTime_) {
-			if (lastFrameTime_ != 0 && t >= lastT_) {
+			if (lastFrameTime_ != 0) {
 				frameStep_ = t - lastT_;
 				haveFrameStep_ = true;
 			}
@@ -586,7 +588,7 @@ private:
 			fl::Layout layout;
 			const float opacity = evaluate(layer, t, settings, canvasW, canvasH, layout);
 
-			if (shutterOpen > 0.0f && drawBlurred(layer, t - shutterOpen, t, settings, canvasW, canvasH))
+			if (shutterOpen != 0.0f && drawBlurred(layer, t - shutterOpen, t, settings, canvasW, canvasH))
 				continue;
 
 			drawLayer(layer, layout, opacity);
