@@ -188,6 +188,10 @@ float appear(fl::Layout &layout, Appear effect, float away, float progress, bool
 		return fade;
 	}
 	case Appear::Wipe:
+		// Wiped out completely: nothing to draw. wipe() keeps a sliver
+		// of the layer, which would still light a line of pixels.
+		if (clamped >= 1.0f)
+			return 0.0f;
 		fl::wipe(layout, fl::resolveEdge(layout, settings.edge, canvasW, canvasH), clamped);
 		return 1.0f;
 	case Appear::Cut:
@@ -250,6 +254,7 @@ public:
 			opacityParam_ = gs_effect_get_param_by_name(effect_, "opacity");
 			uvOffsetParam_ = gs_effect_get_param_by_name(effect_, "uv_offset");
 			uvScaleParam_ = gs_effect_get_param_by_name(effect_, "uv_scale");
+			weightParam_ = gs_effect_get_param_by_name(effect_, "weight");
 		}
 		if (!ready())
 			obs_log(LOG_ERROR, "could not compile the shader, falling back to a cut: %s",
@@ -272,7 +277,10 @@ public:
 
 	// False only if the shader failed to compile: the transition then
 	// works as a cut instead of failing to be created.
-	bool ready() const { return effect_ && imageParam_ && opacityParam_ && uvOffsetParam_ && uvScaleParam_; }
+	bool ready() const
+	{
+		return effect_ && imageParam_ && opacityParam_ && uvOffsetParam_ && uvScaleParam_ && weightParam_;
+	}
 	obs_source_t *source() const { return self_; }
 
 	void update(obs_data_t *data)
@@ -618,43 +626,23 @@ private:
 		return {x0, y0, x1 - x0, y1 - y0};
 	}
 
-	// Renders the source into the layer's own texture, and sets region_ to
-	// the part it holds.
-	//
-	// Without crop: the whole source. The texture is as large as the layer
-	// ever appears during the transition, not larger than the source: a
-	// source shown at 20 % is rendered at 20 %.
-	//
-	// With crop: only the cropped part, at full size, drawn the way OBS
-	// draws a cropped scene item (obs-scene.c, render_item): a texture as
-	// big as what is left, the source scaled by its size over that and
-	// moved back by the crop. Filters that follow the item's crop, such as
-	// the Style filter of SimpleTools, read it from there, so a layer looks
-	// in flight as it does in the scene.
+	// Renders the part `want` of the source into the layer's own texture,
+	// at full size, and sets region_ to the part it holds. This is the way
+	// OBS draws a scene item through a texture (obs-scene.c, render_item:
+	// cropped items, nested scenes): a texture as big as what is left, the
+	// source scaled by its size over that and moved back by the crop. So a
+	// layer looks in flight as it does in the scene, edges included, and
+	// filters that follow the item's crop, such as the Style filter of
+	// SimpleTools, read it from there.
 	gs_texture_t *renderContent(const FrameLayer &layer, const Region &want)
 	{
 		const LayerState &state = layer.shown();
 		const float srcW = state.layout.srcW;
 		const float srcH = state.layout.srcH;
-		const bool whole = want.x <= 0.0f && want.y <= 0.0f && want.w >= srcW && want.h >= srcH;
 
-		uint32_t w, h;
-		Region region;
-		if (whole) {
-			float scale = 0.0f;
-			if (layer.role != Role::Exit)
-				scale = std::max({scale, fabsf(layer.b.layout.sx), fabsf(layer.b.layout.sy)});
-			if (layer.role != Role::Enter)
-				scale = std::max({scale, fabsf(layer.a.layout.sx), fabsf(layer.a.layout.sy)});
-			scale = std::clamp(scale, 0.0f, 1.0f);
-			w = std::max(16u, (uint32_t)ceilf(srcW * scale));
-			h = std::max(16u, (uint32_t)ceilf(srcH * scale));
-			region = {0.0f, 0.0f, srcW, srcH};
-		} else {
-			w = std::max(1u, (uint32_t)ceilf(want.w - 1e-3f));
-			h = std::max(1u, (uint32_t)ceilf(want.h - 1e-3f));
-			region = {want.x, want.y, (float)w, (float)h};
-		}
+		const uint32_t w = std::max(1u, (uint32_t)ceilf(want.w - 1e-3f));
+		const uint32_t h = std::max(1u, (uint32_t)ceilf(want.h - 1e-3f));
+		const Region region{want.x, want.y, (float)w, (float)h};
 
 		const gs_color_space space = gs_get_color_space();
 		const gs_color_format format = gs_get_format_from_space(space);
@@ -675,10 +663,8 @@ private:
 			vec4_zero(&clear);
 			gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
 			gs_ortho(0.0f, srcW, 0.0f, srcH, -100.0f, 100.0f);
-			if (!whole) {
-				gs_matrix_scale3f(srcW / (float)w, srcH / (float)h, 1.0f);
-				gs_matrix_translate3f(-region.x, -region.y, 0.0f);
-			}
+			gs_matrix_scale3f(srcW / (float)w, srcH / (float)h, 1.0f);
+			gs_matrix_translate3f(-region.x, -region.y, 0.0f);
 
 			gs_blend_state_push();
 			gs_reset_blend_state();
@@ -700,22 +686,25 @@ private:
 		gs_effect_set_vec2(uvScaleParam_, &scale);
 	}
 
-	// Draws a premultiplied texture with an opacity. In SDR the opacity is
-	// applied to gamma-encoded values, like the Fade transition of OBS, so
-	// a half fade looks half as bright; in HDR it is applied to linear values.
+	// A fading layer in SDR: its opacity is applied to gamma-encoded values,
+	// like the Fade transition of OBS, so a half fade looks half as bright.
+	// In HDR, and at full opacity, everything is linear.
+	static bool gammaFade(float opacity) { return opacity < 0.999f && gs_get_color_space() == GS_CS_SRGB; }
+
+	// Draws a premultiplied texture with an opacity. The texture is read as
+	// sRGB, so it is filtered in linear light; at full opacity it is also
+	// blended in linear light. That is how OBS draws a scene item through a
+	// texture (obs_source_draw), so edges look the same as in the scene.
 	void drawTexture(gs_texture_t *texture, float opacity, uint32_t cx, uint32_t cy)
 	{
-		const bool linear = gs_get_color_space() != GS_CS_SRGB;
+		const bool fade = gammaFade(opacity);
 		const bool previous = gs_framebuffer_srgb_enabled();
-		gs_enable_framebuffer_srgb(linear);
+		gs_enable_framebuffer_srgb(!fade);
 
-		if (linear)
-			gs_effect_set_texture_srgb(imageParam_, texture);
-		else
-			gs_effect_set_texture(imageParam_, texture);
+		gs_effect_set_texture_srgb(imageParam_, texture);
 		gs_effect_set_float(opacityParam_, opacity);
 
-		while (gs_effect_loop(effect_, "Draw"))
+		while (gs_effect_loop(effect_, fade ? "DrawFade" : "Draw"))
 			gs_draw_sprite(texture, 0, cx, cy);
 
 		gs_enable_framebuffer_srgb(previous);
@@ -854,6 +843,13 @@ private:
 		const gs_color_space space = gs_get_color_space();
 		const gs_color_space linearSpace = space == GS_CS_SRGB ? GS_CS_SRGB_16F : space;
 
+		// A fading layer has its opacity applied as when it is drawn sharp
+		// (see gammaFade), so it keeps its brightness when the blur turns
+		// on or off. Decided here: the accumulator has its own color space.
+		bool fade = false;
+		for (const Sample &sample : samples_)
+			fade |= sample.opacity > 0.0f && gammaFade(sample.opacity);
+
 		gs_texrender_t *sum = accumulator(cw, ch, linearSpace);
 		if (!sum)
 			return true;
@@ -875,24 +871,27 @@ private:
 			gs_draw_sprite(content, 0, 1, 1);
 		gs_matrix_pop();
 
-		// Sum of the samples, each weighted 1/N, in linear light.
+		// Sum of the samples, each weighted 1/N, in linear light; for a
+		// fading layer, each faded as when drawn sharp.
 		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ONE);
 		for (const Sample &sample : samples_) {
 			if (sample.opacity <= 0.0f)
 				continue;
 			// Effect parameters are consumed by each pass: set them
 			// again for every sample.
-			if (space == GS_CS_SRGB)
-				gs_effect_set_texture_srgb(imageParam_, content);
-			else
-				gs_effect_set_texture(imageParam_, content);
+			gs_effect_set_texture_srgb(imageParam_, content);
 			matrix4 transform;
 			contentMatrix(sample.layout, transform);
 			gs_matrix_push();
 			gs_matrix_mul(&transform);
 			setCropUv(sample.layout);
-			gs_effect_set_float(opacityParam_, sample.opacity / (float)samples);
-			while (gs_effect_loop(effect_, "Draw"))
+			if (fade) {
+				gs_effect_set_float(opacityParam_, sample.opacity);
+				gs_effect_set_float(weightParam_, 1.0f / (float)samples);
+			} else {
+				gs_effect_set_float(opacityParam_, sample.opacity / (float)samples);
+			}
+			while (gs_effect_loop(effect_, fade ? "DrawToLinear" : "Draw"))
 				gs_draw_sprite(content, 0, 1, 1);
 			gs_matrix_pop();
 		}
@@ -905,18 +904,19 @@ private:
 		if (!blurred)
 			return true;
 
-		// Composite the swept area of the linear result over the output.
+		// Composite the swept area over the output: in linear light, or
+		// encoded again and blended in gamma for a fading layer in SDR.
 		gs_blend_state_push();
 		gs_blend_function_separate(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
 		const bool previousOut = gs_framebuffer_srgb_enabled();
-		gs_enable_framebuffer_srgb(true);
+		gs_enable_framebuffer_srgb(!fade);
 		gs_effect_set_texture(imageParam_, blurred);
 		gs_effect_set_float(opacityParam_, 1.0f);
 		setUv(x0 / canvasW, y0 / canvasH, w / canvasW, h / canvasH);
 		gs_matrix_push();
 		gs_matrix_translate3f(x0, y0, 0.0f);
 		gs_matrix_scale3f(w, h, 1.0f);
-		while (gs_effect_loop(effect_, "Draw"))
+		while (gs_effect_loop(effect_, fade ? "DrawFromLinear" : "Draw"))
 			gs_draw_sprite(blurred, 0, 1, 1);
 		gs_matrix_pop();
 		gs_enable_framebuffer_srgb(previousOut);
@@ -935,6 +935,7 @@ private:
 	gs_eparam_t *opacityParam_ = nullptr;
 	gs_eparam_t *uvOffsetParam_ = nullptr;
 	gs_eparam_t *uvScaleParam_ = nullptr;
+	gs_eparam_t *weightParam_ = nullptr;
 
 	// Written by the UI thread, read by the graphics thread.
 	std::mutex settingsMutex_;
